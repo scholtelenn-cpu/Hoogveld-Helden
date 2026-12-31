@@ -1,0 +1,1163 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Hoogveld Helden">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Hoogveld Helden v17 - Sittard RPG</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    touch-action: none;
+  }
+  html, body {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0d1117;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace;
+  }
+  canvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script>
+const C = document.getElementById('game');
+const X = C.getContext('2d', { alpha: false });
+
+// Virtual logical resolution (270px high) for retro gameplay & layout
+let W = 480;
+let H = 270;
+let dpr = 1;
+let scaleFactor = 1;
+
+function resize() {
+  const vw = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+  const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  const aspect = vw / Math.max(1, vh);
+  dpr = Math.min(window.devicePixelRatio || 1, 3);
+
+  H = 270;
+  W = Math.max(320, Math.round(H * aspect));
+
+  // Canvas interne resolutie op echte schermpixels voor haarscherpe tekst!
+  C.width = Math.round(vw * dpr);
+  C.height = Math.round(vh * dpr);
+  C.style.width = vw + 'px';
+  C.style.height = vh + 'px';
+  scaleFactor = C.height / H;
+}
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 150));
+if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
+resize();
+
+// Web Audio API Retro SFX & Victory Music
+let actx = null;
+let muted = false;
+function sfx(type) {
+  if (muted) return;
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+    const t = actx.currentTime;
+    const o = actx.createOscillator();
+    const g = actx.createGain();
+    o.connect(g);
+    g.connect(actx.destination);
+
+    if (type === 'jump') {
+      o.type = 'square';
+      o.frequency.setValueAtTime(190, t);
+      o.frequency.exponentialRampToValueAtTime(440, t + 0.12);
+      g.gain.setValueAtTime(0.08, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+      o.start(t); o.stop(t + 0.13);
+    } else if (type === 'punch') {
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(240, t);
+      o.frequency.exponentialRampToValueAtTime(65, t + 0.09);
+      g.gain.setValueAtTime(0.13, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+      o.start(t); o.stop(t + 0.1);
+    } else if (type === 'hit') {
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(150, t);
+      o.frequency.exponentialRampToValueAtTime(42, t + 0.14);
+      g.gain.setValueAtTime(0.14, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+      o.start(t); o.stop(t + 0.15);
+    } else if (type === 'super') {
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(320, t);
+      o.frequency.exponentialRampToValueAtTime(920, t + 0.24);
+      g.gain.setValueAtTime(0.14, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+      o.start(t); o.stop(t + 0.25);
+    } else if (type === 'coin') {
+      o.type = 'square';
+      o.frequency.setValueAtTime(660, t);
+      o.frequency.setValueAtTime(990, t + 0.07);
+      g.gain.setValueAtTime(0.08, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      o.start(t); o.stop(t + 0.18);
+    } else if (type === 'talk') {
+      o.type = 'square';
+      o.frequency.setValueAtTime(520, t);
+      g.gain.setValueAtTime(0.05, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+      o.start(t); o.stop(t + 0.05);
+    } else if (type === 'bus') {
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(95, t);
+      o.frequency.linearRampToValueAtTime(135, t + 0.35);
+      g.gain.setValueAtTime(0.1, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+      o.start(t); o.stop(t + 0.38);
+    } else if (type === 'train') {
+      o.type = 'square';
+      o.frequency.setValueAtTime(392, t);
+      o.frequency.setValueAtTime(330, t + 0.18);
+      g.gain.setValueAtTime(0.07, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+      o.start(t); o.stop(t + 0.38);
+    } else if (type === 'win') {
+      const melody = [
+        [523.25, 0.14], [659.25, 0.14], [783.99, 0.14], [1046.50, 0.28],
+        [783.99, 0.14], [1046.50, 0.14], [1318.51, 0.34],
+        [1174.66, 0.14], [1046.50, 0.14], [987.77, 0.14], [1046.50, 0.40]
+      ];
+      let offset = 0;
+      melody.forEach(([f, dur]) => {
+        const osc = actx.createOscillator();
+        const gn = actx.createGain();
+        osc.type = 'square';
+        osc.connect(gn); gn.connect(actx.destination);
+        osc.frequency.setValueAtTime(f, t + offset);
+        gn.gain.setValueAtTime(0.085, t + offset);
+        gn.gain.exponentialRampToValueAtTime(0.001, t + offset + dur);
+        osc.start(t + offset); osc.stop(t + offset + dur + 0.01);
+        offset += dur + 0.02;
+      });
+    }
+  } catch (e) {}
+}
+
+// 8 Sittard Levels
+const LEVELS = [
+  { id: 0, name: 'Hoogveldlaan', street: 'Hoogveldlaan (Hoogveld)', safe: true, enemies: 0, npc: { name: 'Luc', x: 165, text: 'Hoi Max & Lenn! Test eerst jullie Superschot of Bliksem-Dash hier op de Hoogveldlaan en pak dan de bus naar IKC Loedoes!', reward: 15 } },
+  { id: 1, name: 'IKC Loedoes', street: 'Hulsestraat', safe: false, enemies: 2, npc: { name: 'Meester Bart', x: 250, text: 'Hallo jongens! Ik ben meester van groep 7. Die fatbikers maken herrie op het schoolplein. Jagen jullie ze weg?', reward: 20 } },
+  { id: 2, name: 'Albert Heijn', street: 'Industriestraat', safe: true, enemies: 0, npc: { name: 'Tante Laura', x: 215, text: 'Wat goed dat jullie hier zijn! Loop de Albert Heijn binnen om wat te eten en drinken te kopen voor jullie HP en stamina.', reward: 15 } },
+  { id: 3, name: 'De Markt', street: 'Markt Sittard', safe: false, enemies: 3, npc: { name: 'Toerist', x: 240, text: 'Wat een mooi plein met die kerktoren! Maar die fatbikers scheuren vlak langs de terrasjes. Kunnen jullie helpen?', reward: 25 } },
+  { id: 4, name: 'Zonnedael', street: 'Ross van Lenneplaan / Kollenberg', safe: false, enemies: 3, npc: { name: 'Ma Flodder', x: 255, text: 'Zeg buurjongens! Kunnen jullie even boodschappen voor mij halen bij de Albert Heijn op de Industriestraat? Wel eerst die fatbikers wegwerken!', reward: 30 } },
+  { id: 5, name: 'Fortuna Stadion', street: 'Milaanstraat', safe: false, enemies: 4, npc: { name: 'Fortuna Fan', x: 260, text: 'Forza Sittard! Laat Max hier voor het stadion eens een echt Superschot zien op die fatbikers!', reward: 30 } },
+  { id: 6, name: 'Station Sittard', street: 'Stationsplein', safe: false, enemies: 4, npc: { name: 'BOA', x: 300, text: 'Ik houd de wacht bij de NS- en Arriva-treinen met mijn wapenstok. Samen houden we het perron vrij!', reward: 35 } },
+  { id: 7, name: 'Limbrichterveld', street: 'Eisenhowerstraat / Smithlaan', safe: false, enemies: 0, boss: true, npc: null }
+];
+
+const state = {
+  lvl: 0, unlocked: 1, char: 'Max',
+  hp: 100, maxHp: 100, stam: 100, maxStam: 100, coins: 0,
+  time: 9.5, coinTimer: 0,
+  inRoom: null, busMode: null, busTarget: 1, busX: -120,
+  mapOpen: false, dialog: null,
+  hasGroceries: false, heldItem: null, maDone: false, questsDone: {}, victory: false, winMusicT: 0, startScreen: true,
+  px: 120, py: 0, vx: 0, vy: 0, facing: 1, grounded: true,
+  punchT: 0, superT: 0, invuln: 0,
+  projs: [], enemies: [], particles: [], confetti: [],
+  cars: [{ x: 140, dir: 1, col: '#d33', spd: 0.75 }, { x: 640, dir: -1, col: '#37c', spd: 0.65 }],
+  walkers: [{ x: 340, dir: -1, col: '#e85' }, { x: 560, dir: 1, col: '#5a8' }],
+  train: { x: -260, state: 'wait', timer: 60, type: 'NS', pax: [] },
+  boa: { x: 310, hp: 300, atkT: 0 }
+};
+
+function isLevelCleared(idx) {
+  const lv = LEVELS[idx];
+  if (lv.safe) return true;
+  if (idx === 4) {
+    // Zonnedael: eerst fatbikers weg, dan boodschappen bij AH halen en inleveren bij Ma Flodder
+    return state.maDone && (state.lvl !== 4 || state.enemies.length === 0);
+  }
+  return state.unlocked > idx || (state.lvl === idx && state.enemies.length === 0);
+}
+
+const WORLD_W = 940;
+function groundY() { return H - 46; }
+
+function initLevel(idx) {
+  state.lvl = idx;
+  state.px = 95;
+  state.py = groundY();
+  state.vx = 0;
+  state.vy = 0;
+  state.projs = [];
+  state.enemies = [];
+  state.inRoom = null;
+  state.dialog = null;
+  const L = LEVELS[idx];
+  if (!L.safe && !L.boss) {
+    for (let i = 0; i < L.enemies; i++) {
+      state.enemies.push({ x: 430 + i * 115, y: groundY(), hp: 150, maxHp: 150, atkT: 0, boss: false });
+    }
+  }
+  if (L.boss) {
+    state.enemies.push({ x: 630, y: groundY(), hp: 1000, maxHp: 1000, atkT: 0, boss: true });
+  }
+  if (idx === 6) {
+    state.boa = { x: 280, hp: 300, atkT: 0 };
+    state.train = { x: -280, state: 'in', timer: 0, type: 'NS', pax: [] };
+  }
+}
+initLevel(0);
+
+// Input Handling
+const keys = {};
+const touchState = { left: false, right: false };
+
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'KeyQ' || e.code === 'Tab') { e.preventDefault(); switchChar(); }
+  if (e.code === 'KeyM') state.mapOpen = !state.mapOpen;
+  if (e.code === 'Space' || e.code === 'KeyZ') doPunch();
+  if (e.code === 'KeyX' || e.code === 'ShiftLeft') doSuper();
+  if (e.code === 'KeyE' || e.code === 'Enter') doInteract();
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+function toLogical(clientX, clientY) {
+  const rect = C.getBoundingClientRect();
+  return {
+    x: (clientX - rect.left) * (W / Math.max(1, rect.width)),
+    y: (clientY - rect.top) * (H / Math.max(1, rect.height))
+  };
+}
+
+// Bepaalt welke contextuele actieknop er getoond wordt bovenin beeld
+function getContextPrompt() {
+  if (state.startScreen || state.inRoom || state.busMode || state.mapOpen || state.dialog || state.victory) return null;
+  const L = LEVELS[state.lvl];
+  if (Math.abs(state.px - 55) < 40) {
+    return { label: '🚌 Bushalte openen', x: W / 2 - 58, y: 10, w: 116, h: 24, action: 'bus' };
+  }
+  if (state.lvl === 0) {
+    if (Math.abs(state.px - 245) < 42) {
+      return { label: '🚪 Nr. 16 naar binnen (Max)', x: W / 2 - 72, y: 10, w: 144, h: 24, action: 'max16' };
+    }
+    if (Math.abs(state.px - 525) < 42) {
+      return { label: '🚪 Nr. 22 naar binnen (Lenn)', x: W / 2 - 72, y: 10, w: 144, h: 24, action: 'lenn22' };
+    }
+  }
+  if (state.lvl === 2 && Math.abs(state.px - 540) < 42) {
+    return { label: '🛒 Albert Heijn naar binnen', x: W / 2 - 72, y: 10, w: 144, h: 24, action: 'ah' };
+  }
+  if (L.npc && Math.abs(state.px - L.npc.x) < 40) {
+    return { label: '💬 Praat met ' + L.npc.name, x: W / 2 - 64, y: 10, w: 128, h: 24, action: 'npc' };
+  }
+  // Knop om direct door te gaan naar het volgende level (zodra het level veilig/vrijgespeeld is)
+  const levelCleared = isLevelCleared(state.lvl);
+  if (state.lvl < LEVELS.length - 1 && levelCleared && state.px > WORLD_W - 140) {
+    return { label: '➡️ Naar ' + LEVELS[state.lvl + 1].name, x: W / 2 - 72, y: 10, w: 144, h: 24, action: 'next' };
+  }
+  return null;
+}
+
+function getButtons() {
+  const b = Math.round(Math.min(W, H) * 0.145);
+  const pad = 8;
+  return [
+    { id: 'left', x: pad, y: H - b - pad, w: b, h: b, lbl: '◀' },
+    { id: 'right', x: pad * 2 + b, y: H - b - pad, w: b, h: b, lbl: '▶' },
+    { id: 'jump', x: W - b * 2 - pad * 2, y: H - b * 2 - pad * 2, w: b, h: b, lbl: '▲' },
+    { id: 'punch', x: W - b - pad, y: H - b - pad, w: b, h: b, lbl: '👊' },
+    { id: 'super', x: W - b * 2 - pad * 2, y: H - b - pad, w: b, h: b, lbl: '⚡' },
+    { id: 'act', x: W - b - pad, y: H - b * 2 - pad * 2, w: b, h: b, lbl: '💬' },
+    { id: 'sw', x: W - b * 2 - pad * 2, y: 6, w: Math.round(b * 0.9), h: Math.round(b * 0.62), lbl: '🔄' },
+    { id: 'map', x: W - b - pad, y: 6, w: Math.round(b * 0.9), h: Math.round(b * 0.62), lbl: '🗺️' },
+    { id: 'snd', x: W - b * 3 - pad * 3, y: 6, w: Math.round(b * 0.8), h: Math.round(b * 0.62), lbl: muted ? '🔇' : '🔊' }
+  ];
+}
+
+function handleTouches(e) {
+  e.preventDefault();
+  touchState.left = false;
+  touchState.right = false;
+  const btns = getButtons();
+  for (let i = 0; i < e.touches.length; i++) {
+    const pt = toLogical(e.touches[i].clientX, e.touches[i].clientY);
+    for (const b of btns) {
+      if (pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h) {
+        if (b.id === 'left') touchState.left = true;
+        if (b.id === 'right') touchState.right = true;
+      }
+    }
+  }
+}
+
+function tapAt(tx, ty) {
+  if (state.startScreen) {
+    const bw = 148, bh = 30, by = 148;
+    const maxX = W / 2 - bw - 10, lennX = W / 2 + 10;
+    if (ty >= by - 12 && ty <= by + bh + 14) {
+      if (tx >= maxX - 12 && tx <= maxX + bw + 12) {
+        state.char = 'Max';
+        state.startScreen = false;
+        sfx('coin');
+        return;
+      }
+      if (tx >= lennX - 12 && tx <= lennX + bw + 12) {
+        state.char = 'Lenn';
+        state.startScreen = false;
+        sfx('coin');
+        return;
+      }
+    }
+    return;
+  }
+  if (state.victory) {
+    const bw = 156, bh = 28, bx = W / 2 - bw / 2, by = 196;
+    if (tx >= bx - 20 && tx <= bx + bw + 20 && ty >= by - 12 && ty <= by + bh + 20) {
+      resetGame();
+    }
+    return;
+  }
+  if (state.busMode === 'select') { handleBusClick(tx, ty); return; }
+  if (state.inRoom) { handleRoomClick(tx, ty); return; }
+  if (state.startScreen) return;
+  if (state.dialog) { state.dialog = null; sfx('talk'); return; }
+  if (state.mapOpen) { state.mapOpen = false; return; }
+
+  // Check of er op de zwevende actieknop getikt wordt
+  const cp = getContextPrompt();
+  if (cp && tx >= cp.x && tx <= cp.x + cp.w && ty >= cp.y && ty <= cp.y + cp.h) {
+    doInteract();
+    return;
+  }
+
+  for (const b of getButtons()) {
+    if (tx >= b.x && tx <= b.x + b.w && ty >= b.y && ty <= b.y + b.h) {
+      if (b.id === 'jump') doJump();
+      if (b.id === 'punch') doPunch();
+      if (b.id === 'super') doSuper();
+      if (b.id === 'act') doInteract();
+      if (b.id === 'sw') switchChar();
+      if (b.id === 'map') state.mapOpen = !state.mapOpen;
+      if (b.id === 'snd') muted = !muted;
+    }
+  }
+}
+
+C.addEventListener('touchstart', e => {
+  e.preventDefault();
+  handleTouches(e);
+  for (let i = 0; i < e.changedTouches.length; i++) {
+    const pt = toLogical(e.changedTouches[i].clientX, e.changedTouches[i].clientY);
+    tapAt(pt.x, pt.y);
+  }
+}, { passive: false });
+C.addEventListener('touchmove', handleTouches, { passive: false });
+C.addEventListener('touchend', handleTouches, { passive: false });
+
+C.addEventListener('mousedown', e => {
+  const pt = toLogical(e.clientX, e.clientY);
+  for (const b of getButtons()) {
+    if (pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h) {
+      if (b.id === 'left') keys.ArrowLeft = true;
+      if (b.id === 'right') keys.ArrowRight = true;
+    }
+  }
+  tapAt(pt.x, pt.y);
+});
+C.addEventListener('mouseup', () => { keys.ArrowLeft = false; keys.ArrowRight = false; });
+
+// Actions
+function switchChar() { state.char = state.char === 'Max' ? 'Lenn' : 'Max'; sfx('coin'); }
+function doJump() { if (state.grounded && !state.inRoom && !state.busMode) { state.vy = -6.3; state.grounded = false; sfx('jump'); } }
+function doPunch() {
+  if (state.startScreen || state.inRoom || state.busMode || state.dialog) return;
+  state.punchT = 12; sfx('punch');
+  for (const en of state.enemies) {
+    if (Math.abs(en.x - state.px) < (en.boss ? 48 : 34) && Math.abs(en.y - state.py) < 36) damageEnemy(en, 35);
+  }
+}
+function doSuper() {
+  if (state.inRoom || state.busMode || state.dialog || state.stam < 25) return;
+  state.stam -= 25; state.superT = 16; sfx('super');
+  if (state.lvl === 0 && !state.questsDone[0]) { state.questsDone[0] = true; state.coins += 15; sfx('coin'); }
+  if (state.char === 'Max') {
+    state.projs.push({ x: state.px + state.facing * 14, y: state.py - 14, vx: state.facing * 5.6, dmg: 95 });
+  } else {
+    state.px = Math.max(20, Math.min(WORLD_W - 20, state.px + state.facing * 75));
+    for (const en of state.enemies) {
+      if (Math.abs(en.x - state.px) < 68) damageEnemy(en, 110);
+    }
+  }
+}
+function damageEnemy(en, dmg) {
+  en.hp -= dmg; sfx('hit');
+  for (let i = 0; i < 6; i++) state.particles.push({ x: en.x, y: en.y - 16, vx: (Math.random() - 0.5) * 3, vy: -Math.random() * 3, t: 18, col: '#ff0' });
+  if (en.hp <= 0) {
+    state.coins += en.boss ? 100 : 15; sfx('coin');
+    if (en.boss) {
+      state.victory = true; state.winMusicT = 165; sfx('win');
+      for (let i = 0; i < 80; i++) state.confetti.push({ x: Math.random() * W, y: -Math.random() * H, vy: 1 + Math.random() * 2, col: ['#ff0', '#0f0', '#0ff', '#f0f', '#f50'][i % 5] });
+    }
+  }
+}
+
+function doInteract() {
+  if (state.startScreen) return;
+  if (state.dialog) { state.dialog = null; sfx('talk'); return; }
+  if (state.inRoom) { state.inRoom = null; sfx('talk'); return; }
+  if (state.busMode === 'select') { state.busMode = null; return; }
+  const L = LEVELS[state.lvl];
+  if (Math.abs(state.px - 55) < 40) { state.busMode = 'select'; sfx('bus'); return; }
+  // Hoogveldlaan: Max nr. 16 (deur rond x=245), Lenn nr. 22 (deur rond x=525)
+  if (state.lvl === 0) {
+    if (Math.abs(state.px - 245) < 42) { state.inRoom = 'max16'; sfx('talk'); return; }
+    if (Math.abs(state.px - 525) < 42) { state.inRoom = 'lenn22'; sfx('talk'); return; }
+  }
+  if (state.lvl === 2 && Math.abs(state.px - 540) < 42) { state.inRoom = 'ah'; sfx('coin'); return; }
+  if (L.npc && Math.abs(state.px - L.npc.x) < 40) {
+    sfx('talk');
+    if (state.lvl === 4 && !state.maDone) {
+      if (state.enemies.length > 0) {
+        state.dialog = { speaker: 'Ma Flodder', text: 'Eerst die fatbikers hier in Zonnedael wegwerken, daarna neem ik je boodschappen aan!' };
+        return;
+      }
+      if (!state.hasGroceries) {
+        state.dialog = { speaker: 'Ma Flodder', text: 'De fatbikers zijn weg! Haal nu eerst mijn boodschappen (15 munten) bij de Albert Heijn.' };
+        return;
+      }
+      const groceriesCost = 15;
+      const reward = groceriesCost * 2; // 30 munten (het dubbele van de boodschappen)
+      state.maDone = true; state.hasGroceries = false; state.heldItem = null; state.questsDone[4] = true; state.coins += reward; sfx('coin');
+      if (state.unlocked < 5) state.unlocked = 5;
+      state.dialog = { speaker: 'Ma Flodder', text: 'Kijk eens aan, echte boodschappen van de Appie! Hier heb je ' + reward + ' munten (het dubbele!), nu mag je door naar het Fortuna Stadion!' };
+      return;
+    }
+    state.dialog = { speaker: L.npc.name, text: L.npc.text };
+    if (L.safe && state.lvl < LEVELS.length - 1 && state.unlocked < state.lvl + 1) {
+      state.unlocked = state.lvl + 1;
+    }
+    return;
+  }
+  // Direct door naar het volgende level als je helemaal rechts staat
+  const levelCleared = isLevelCleared(state.lvl);
+  if (state.lvl < LEVELS.length - 1 && levelCleared && state.px > WORLD_W - 140) {
+    if (state.unlocked < state.lvl + 1) state.unlocked = state.lvl + 1;
+    sfx('bus');
+    initLevel(state.lvl + 1);
+  }
+}
+
+function handleRoomClick(tx, ty) {
+  if (state.inRoom === 'max16' || state.inRoom === 'lenn22') {
+    if (ty > H * 0.44 && ty < H * 0.72) {
+      const who = state.inRoom === 'max16' ? 'Max' : 'Lenn';
+      state.time = 8.0; state.hp = state.maxHp; state.stam = state.maxStam; sfx('coin'); state.inRoom = null;
+      state.dialog = { speaker: who, text: 'Lekker geslapen! Het is weer 08:00 ochtend en je HP en stamina zijn helemaal vol.' };
+    } else state.inRoom = null;
+  } else if (state.inRoom === 'ah') {
+    const snackY = H * 0.36;
+    const grocY = H * 0.56;
+    if (ty >= snackY - 4 && ty <= snackY + 28) {
+      if (state.coins >= 10) {
+        state.coins -= 10; state.hp = state.maxHp; state.stam = state.maxStam;
+        state.heldItem = 'snack'; sfx('coin');
+        if (!state.questsDone[2]) { state.questsDone[2] = true; state.coins += 15; }
+        if (state.unlocked < 3) state.unlocked = 3;
+        state.inRoom = null;
+        state.dialog = { speaker: 'Albert Heijn', text: 'Lekker! Je hebt een frikandelbroodje & drinken in je handen. HP en stamina zijn vol!' };
+      } else {
+        sfx('hit');
+        state.dialog = { speaker: 'Kassa', text: 'Je hebt minimaal 10 munten nodig voor een frikandelbroodje & drinken.' };
+      }
+    } else if (ty >= grocY - 4 && ty <= grocY + 28) {
+      if (state.hasGroceries) {
+        state.inRoom = null;
+        state.dialog = { speaker: 'Albert Heijn', text: 'Je hebt de boodschappentas voor Ma Flodder al in je handen!' };
+      } else if (state.coins >= 15) {
+        state.coins -= 15; state.hasGroceries = true; state.heldItem = 'groceries'; sfx('coin');
+        if (state.unlocked < 3) state.unlocked = 3;
+        state.inRoom = null;
+        state.dialog = { speaker: 'Albert Heijn', text: 'Boodschappen gekocht (15 munten)! Je draagt nu de tas voor Ma Flodder.' };
+      } else {
+        sfx('hit');
+        state.dialog = { speaker: 'Kassa', text: 'Je hebt 15 munten nodig voor de boodschappen van Ma Flodder (nu: ' + state.coins + ').' };
+      }
+    } else {
+      if (!state.questsDone[2]) { state.questsDone[2] = true; state.coins += 15; }
+      if (state.unlocked < 3) state.unlocked = 3;
+      state.inRoom = null;
+    }
+  }
+}
+
+function handleBusClick(tx, ty) {
+  for (let i = 0; i < LEVELS.length; i++) {
+    if (ty >= 38 + i * 22 && ty <= 38 + (i + 1) * 22 - 2) {
+      if (i <= state.unlocked && !(i === 5 && state.lvl === 4 && !state.maDone)) { state.busTarget = i; state.busMode = 'anim'; state.busX = -110; sfx('bus'); }
+      else sfx('hit');
+      return;
+    }
+  }
+  state.busMode = null;
+}
+
+function resetGame() {
+  state.lvl = 0; state.unlocked = 1; state.hp = 100; state.stam = 100; state.coins = 0; state.time = 9.5; state.coinTimer = 0;
+  state.victory = false; state.startScreen = true; state.hasGroceries = false; state.heldItem = null; state.maDone = false; state.questsDone = {};
+  initLevel(0);
+}
+
+// PS5 / Nintendo Pro Controller Support
+let gpPrev = {};
+function pollGamepad() {
+  const gps = navigator.getGamepads ? navigator.getGamepads() : [];
+  const gp = gps[0]; if (!gp) return;
+  const ax = gp.axes[0] || 0;
+  keys.gpL = ax < -0.35 || (gp.buttons[14] && gp.buttons[14].pressed);
+  keys.gpR = ax > 0.35 || (gp.buttons[15] && gp.buttons[15].pressed);
+  const b0 = gp.buttons[0] && gp.buttons[0].pressed;
+  const b1 = gp.buttons[1] && gp.buttons[1].pressed;
+  const b2 = gp.buttons[2] && gp.buttons[2].pressed;
+  const b3 = gp.buttons[3] && gp.buttons[3].pressed;
+  const b4 = (gp.buttons[4] && gp.buttons[4].pressed) || (gp.buttons[5] && gp.buttons[5].pressed);
+  const b9 = gp.buttons[9] && gp.buttons[9].pressed;
+  if (b0 && !gpPrev.b0) doJump();
+  if ((b2 || b1) && !(gpPrev.b2 || gpPrev.b1)) doPunch();
+  if (b3 && !gpPrev.b3) doSuper();
+  if (b4 && !gpPrev.b4) switchChar();
+  if (b9 && !gpPrev.b9) state.mapOpen = !state.mapOpen;
+  gpPrev = { b0, b1, b2, b3, b4, b9 };
+}
+
+function update() {
+  pollGamepad();
+
+  if (state.startScreen) return;
+  if (state.victory) {
+    for (const p of state.confetti) {
+      p.y += p.vy;
+      p.x += Math.sin((p.y + p.vy * 12) * 0.05) * 0.45;
+      if (p.y > H) { p.y = -5; p.x = Math.random() * W; }
+    }
+    if (!muted && state.winMusicT-- <= 0) {
+      sfx('win');
+      state.winMusicT = 165;
+    }
+    return;
+  }
+  if (state.busMode === 'anim') {
+    state.busX += 4.6;
+    if (state.busX > W + 120) { state.busMode = null; initLevel(state.busTarget); }
+    return;
+  }
+  if (state.inRoom || state.busMode === 'select' || state.mapOpen || state.dialog) return;
+
+  state.time = (state.time + 0.004) % 24;
+  state.coinTimer += 1/60;
+  if (state.coinTimer >= 1) {
+    const secs = Math.floor(state.coinTimer);
+    state.coins += secs * 2;
+    state.coinTimer -= secs;
+  }
+  if (state.stam < state.maxStam) state.stam = Math.min(state.maxStam, state.stam + 0.13);
+  if (state.punchT > 0) state.punchT--;
+  if (state.superT > 0) state.superT--;
+  if (state.invuln > 0) state.invuln--;
+
+  const left = keys.ArrowLeft || keys.KeyA || touchState.left || keys.gpL;
+  const right = keys.ArrowRight || keys.KeyD || touchState.right || keys.gpR;
+  state.vx = left ? -2.7 : right ? 2.7 : 0;
+  if (left) state.facing = -1;
+  if (right) state.facing = 1;
+
+  state.px = Math.max(18, Math.min(WORLD_W - 18, state.px + state.vx));
+  state.vy += 0.34;
+  state.py += state.vy;
+  if (state.py >= groundY()) { state.py = groundY(); state.vy = 0; state.grounded = true; }
+
+  for (let i = state.projs.length - 1; i >= 0; i--) {
+    const p = state.projs[i]; p.x += p.vx; let hit = false;
+    for (const en of state.enemies) {
+      if (Math.abs(en.x - p.x) < (en.boss ? 32 : 20)) { damageEnemy(en, p.dmg); hit = true; break; }
+    }
+    if (hit || p.x < 0 || p.x > WORLD_W) state.projs.splice(i, 1);
+  }
+
+  for (let i = state.enemies.length - 1; i >= 0; i--) {
+    const en = state.enemies[i];
+    if (en.hp <= 0) { state.enemies.splice(i, 1); continue; }
+    const dx = state.px - en.x;
+    if (Math.abs(dx) < 240) {
+      en.x += Math.sign(dx) * (en.boss ? 1.15 : 1.35);
+      if (Math.abs(dx) < (en.boss ? 34 : 24) && ++en.atkT > 42) {
+        en.atkT = 0;
+        if (state.invuln === 0) { state.hp = Math.max(0, state.hp - (en.boss ? 18 : 10)); state.invuln = 30; sfx('hit'); }
+        if (state.hp === 0) {
+          state.hp = state.maxHp; initLevel(0);
+          state.dialog = { speaker: 'Ziekenhuis Sittard', text: 'Je bent even knock-out gegaan en weer thuis op de Hoogveldlaan gebracht!' };
+        }
+      }
+    }
+  }
+
+  const L = LEVELS[state.lvl];
+  if (!L.safe && state.enemies.length === 0) {
+    if (state.lvl === 4) {
+      if (state.maDone && state.unlocked < 5) state.unlocked = 5;
+    } else {
+      if (!state.questsDone[state.lvl]) { state.questsDone[state.lvl] = true; if (L.npc) state.coins += L.npc.reward; }
+      if (state.unlocked < state.lvl + 1 && state.lvl < LEVELS.length - 1) state.unlocked = state.lvl + 1;
+    }
+  } else if (L.safe && state.unlocked < state.lvl + 1 && state.lvl < LEVELS.length - 1) {
+    state.unlocked = state.lvl + 1;
+  }
+
+  if (state.lvl === 6) {
+    const tr = state.train;
+    if (tr.state === 'in') { tr.x += 2.2; if (tr.x >= 380) { tr.x = 380; tr.state = 'stop'; tr.timer = 110; sfx('train'); tr.pax = [{ x: 430, dir: -1 }, { x: 510, dir: 1 }]; } }
+    else if (tr.state === 'stop') { tr.timer--; tr.pax.forEach(p => p.x += p.dir * 0.5); if (tr.timer <= 0) { tr.state = 'out'; tr.pax = []; } }
+    else if (tr.state === 'out') { tr.x += 2.6; if (tr.x > WORLD_W + 260) { tr.x = -280; tr.state = 'in'; tr.type = tr.type === 'NS' ? 'Arriva' : 'NS'; } }
+    if (state.enemies.length > 0) {
+      const tg = state.enemies[0], bdx = tg.x - state.boa.x;
+      if (Math.abs(bdx) > 24) state.boa.x += Math.sign(bdx) * 1.4;
+      else if (++state.boa.atkT > 38) { state.boa.atkT = 0; damageEnemy(tg, 22); }
+    }
+  }
+
+  state.cars.forEach(c => { c.x += c.dir * c.spd; if (c.x > WORLD_W + 60) c.x = -60; if (c.x < -60) c.x = WORLD_W + 60; });
+  state.walkers.forEach(w => { w.x += w.dir * 0.4; if (w.x > WORLD_W - 40 || w.x < 80) w.dir *= -1; });
+  for (let i = state.particles.length - 1; i >= 0; i--) { const p = state.particles[i]; p.x += p.vx; p.y += p.vy; if (--p.t <= 0) state.particles.splice(i, 1); }
+}
+
+// Drawing Helpers
+function isNight() { return state.time >= 20 || state.time < 6.5; }
+function rect(x, y, w, h, c) { X.fillStyle = c; X.fillRect(Math.floor(x), Math.floor(y), Math.floor(w), Math.floor(h)); }
+
+function txt(s, x, y, c, sz = 8, shadow = true) {
+  X.font = `bold ${sz}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+  X.textBaseline = 'alphabetic';
+  if (shadow) {
+    X.fillStyle = 'rgba(0,0,0,0.75)';
+    X.fillText(s, x + 0.5, y + 0.5);
+  }
+  X.fillStyle = c;
+  X.fillText(s, x, y);
+}
+
+function drawFortunaLogo(cx, cy, sc = 1) {
+  X.save();
+  X.translate(cx, cy);
+  X.scale(sc, sc);
+  // Buitenrand (donkerblauw/zwart)
+  X.fillStyle = '#0f172a';
+  X.beginPath();
+  X.moveTo(-14, -18);
+  X.quadraticCurveTo(6, -22, 16, -16);
+  X.quadraticCurveTo(18, 8, 0, 20);
+  X.quadraticCurveTo(-18, 8, -14, -18);
+  X.fill();
+  // Groene baan
+  X.fillStyle = '#007a3d';
+  X.beginPath();
+  X.moveTo(-11, -15);
+  X.quadraticCurveTo(5, -18, 13, -13);
+  X.quadraticCurveTo(14, 5, 0, 16);
+  X.quadraticCurveTo(-14, 5, -11, -15);
+  X.fill();
+  // Gele baan
+  X.fillStyle = '#ffd500';
+  X.beginPath();
+  X.moveTo(-7, -9);
+  X.quadraticCurveTo(4, -11, 10, -7);
+  X.quadraticCurveTo(10, 4, 0, 12);
+  X.quadraticCurveTo(-10, 4, -7, -9);
+  X.fill();
+  // Voetbal in het logo
+  X.fillStyle = '#f8fafc';
+  X.beginPath();
+  X.arc(-1, 2, 7.5, 0, Math.PI * 2);
+  X.fill();
+  rect(-3, 0, 4, 4, '#111');
+  // Witte Fortuna-figuur hint
+  rect(2, -11, 4, 13, '#fff');
+  X.restore();
+}
+
+function drawKidCharacter(x, y, opts) {
+  const { shirt, pants, accent, hair, skin = '#f2c29b', scale = 1, facing = 1 } = opts;
+  X.save();
+  X.translate(x, y);
+  X.scale(scale, scale);
+  // Schoentjes
+  rect(-5, -3, 4, 3, '#222');
+  rect(1, -3, 4, 3, '#222');
+  // Broek / rokje
+  rect(-5, -10, 10, 7, pants);
+  // Shirt
+  rect(-6, -19, 12, 9, shirt);
+  if (accent) rect(-2, -19, 4, 9, accent);
+  // Armpjes
+  rect(-8, -18, 2, 6, skin);
+  rect(6, -18, 2, 6, skin);
+  // Hoofd
+  rect(-5, -28, 10, 9, skin);
+  // Haar
+  rect(-6, -31, 12, 4, hair);
+  if (opts.longHair) {
+    rect(-6, -28, 2, 10, hair);
+    rect(4, -28, 2, 10, hair);
+  }
+  // Oogjes
+  rect(facing > 0 ? 1 : -3, -25, 2, 2, '#111');
+  X.restore();
+}
+
+function drawPlayer(x, y, who, facing, punchT) {
+  const isMax = who === 'Max';
+  rect(x - 6, y - 4, 5, 4, '#222'); rect(x + 1, y - 4, 5, 4, '#222');
+  if (isMax) {
+    rect(x - 6, y - 12, 12, 8, '#1b7a3d'); rect(x - 5, y - 8, 4, 4, '#f2c29b'); rect(x + 1, y - 8, 4, 4, '#f2c29b');
+  } else {
+    // Spijkerbroek voor Lenn: denim basis, zijnaad, lichte wassing en zakstiksels
+    rect(x - 6, y - 12, 12, 8, '#26538d');
+    rect(x - 5, y - 12, 4, 6, '#3b6fa8');
+    rect(x + 1, y - 12, 4, 6, '#3b6fa8');
+    rect(x - 6, y - 12, 12, 1, '#18365e');
+    rect(x - 1, y - 12, 2, 8, '#18365e');
+    rect(x - 5, y - 10, 2, 1, '#8fb4dc');
+    rect(x + 3, y - 10, 2, 1, '#8fb4dc');
+  }
+  rect(x - 7, y - 23, 14, 11, isMax ? '#f5d000' : '#1c1c1c');
+  if (isMax) { rect(x - 7, y - 23, 4, 11, '#1b7a3d'); rect(x + 3, y - 23, 4, 11, '#1b7a3d'); }
+  rect(x - 6, y - 33, 12, 10, '#f2c29b');
+  if (isMax) {
+    rect(x - 7, y - 36, 14, 5, '#5a3418');
+  } else {
+    // Natuurlijk blond haar voor Lenn (geen felle geel-tint)
+    rect(x - 7, y - 36, 14, 5, '#d6b472');
+    rect(x - 6, y - 37, 10, 2, '#e3c88e');
+    rect(x + (facing > 0 ? -6 : 3), y - 34, 3, 4, '#c29d5b');
+  }
+  rect(x + (facing > 0 ? 2 : -4), y - 30, 2, 2, '#111');
+  const hx = (punchT > 0 ? x + facing * 13 : x + facing * 7) - 2;
+  rect(hx, y - 20, 5, 5, '#f2c29b');
+  if (state.hasGroceries || state.heldItem === 'groceries') {
+    const bx = hx + (facing > 0 ? 1 : -8);
+    rect(bx, y - 18, 9, 10, '#009de0');
+    rect(bx + 2, y - 21, 5, 3, '#009de0');
+    rect(bx + 2, y - 15, 5, 4, '#fff');
+  } else if (state.heldItem === 'snack') {
+    const sx = hx + (facing > 0 ? 2 : -7);
+    rect(sx, y - 20, 7, 4, '#d98a3c');
+    rect(sx + 1, y - 16, 4, 5, '#e53935');
+  }
+}
+
+function drawFatbiker(en) {
+  const sc = en.boss ? 1.55 : 1, x = en.x, y = en.y;
+  X.save(); X.translate(x, y); X.scale(sc, sc);
+  rect(-18, -12, 12, 12, '#111'); rect(-15, -9, 6, 6, '#555');
+  rect(6, -12, 12, 12, '#111'); rect(9, -9, 6, 6, '#555');
+  rect(-12, -14, 24, 4, '#333'); rect(-4, -20, 4, 10, '#333');
+  rect(-6, -22, 10, 10, '#c8ccd0'); rect(-7, -33, 14, 12, '#181818');
+  rect(-5, -42, 10, 9, '#d9a57c'); rect(-6, -45, 14, 4, '#111');
+  rect(-15, -24, 7, 9, '#009de0'); rect(-14, -27, 5, 3, '#c68642');
+  rect(9, -25, 3, 6, '#1e4fa3'); rect(9, -23, 3, 2, '#d92b2b');
+  rect(12, -33, 2, 14, '#cfd8dc'); rect(11, -20, 4, 3, '#4e342e');
+  X.restore();
+  const topY = y - 54 * sc, bw = en.boss ? 56 : 34;
+  rect(x - bw / 2, topY - 9, bw, 4, '#300');
+  rect(x - bw / 2, topY - 9, bw * (Math.max(0, en.hp) / en.maxHp), 4, '#2ecc71');
+  const tag = en.boss ? 'Basis Kader Final Boss' : 'Fatbiker';
+  txt(tag, x - tag.length * 2.1, topY - 12, en.boss ? '#ff5252' : '#fff', 7);
+}
+
+function drawWorld() {
+  X.save();
+  X.scale(scaleFactor, scaleFactor);
+  X.imageSmoothingEnabled = false;
+
+  const night = isNight();
+  rect(0, 0, W, H, night ? '#0c1428' : '#6ec6ff');
+  if (night) for (let i = 0; i < 25; i++) rect((i * 97) % W, (i * 43) % (H - 80), 2, 2, '#fff');
+  else rect(W - 55, 20, 24, 24, '#ffe600');
+
+  const camX = Math.max(0, Math.min(WORLD_W - W, state.px - W / 2));
+  X.save(); X.translate(-camX, 0);
+  const gy = groundY();
+
+  rect(0, gy, WORLD_W, 14, '#9aa0a6');
+  rect(0, gy + 14, WORLD_W, 32, '#3c4043');
+  for (let sx = 10; sx < WORLD_W; sx += 40) rect(sx, gy + 28, 20, 3, '#fff');
+
+  const L = LEVELS[state.lvl];
+  if (state.lvl === 0) {
+    [{ x: 120, n1: '14', n2: '16' }, { x: 300, n1: '18', n2: '20' }, { x: 480, n1: '22', n2: '24' }].forEach(p => {
+      rect(p.x, gy - 78, 136, 78, '#8c3b2b');
+      rect(p.x, gy - 10, 136, 10, '#3b3f42');
+      rect(p.x - 6, gy - 86, 148, 10, '#2c3034');
+      rect(p.x - 28, gy - 46, 28, 46, '#454a4f'); rect(p.x - 23, gy - 36, 18, 36, '#eceff1');
+      [p.x + 14, p.x + 82].forEach((wx, idx) => {
+        const num = idx === 0 ? p.n1 : p.n2;
+        rect(wx, gy - 66, 36, 20, '#fff'); rect(wx + 2, gy - 64, 32, 16, night ? '#ffd54f' : '#90caf9');
+        rect(wx, gy - 38, 32, 24, '#fff'); rect(wx + 2, gy - 36, 28, 20, night ? '#ffd54f' : '#90caf9');
+        rect(wx + 36, gy - 36, 16, 36, '#263238'); rect(wx + 54, gy - 28, 4, 6, night ? '#fff59d' : '#78909c');
+        if (night) { X.fillStyle = 'rgba(255,240,150,0.22)'; X.beginPath(); X.arc(wx + 56, gy - 25, 16, 0, Math.PI * 2); X.fill(); }
+        txt(num, wx + 38, gy - 40, (num === '16' || num === '22') ? '#ffeb3b' : '#fff', 7.5);
+      });
+      // Voortuin met gazon, struikjes, bloemetjes en een boompje
+      rect(p.x + 4, gy - 8, 128, 8, '#2e7d32');
+      rect(p.x + 6, gy - 9, 124, 2, '#4caf50');
+      // Struikjes & bloemetjes
+      rect(p.x + 12, gy - 15, 14, 7, '#2e7d32');
+      rect(p.x + 14, gy - 17, 10, 4, '#43a047');
+      rect(p.x + 16, gy - 18, 2, 2, '#ffeb3b');
+      rect(p.x + 21, gy - 17, 2, 2, '#ff5252');
+      rect(p.x + 64, gy - 14, 12, 6, '#388e3c');
+      rect(p.x + 67, gy - 16, 2, 2, '#fff');
+      rect(p.x + 71, gy - 15, 2, 2, '#ffeb3b');
+      // Klein boompje in de voortuin
+      rect(p.x + 102, gy - 24, 4, 16, '#5d4037');
+      rect(p.x + 95, gy - 34, 18, 12, '#2e7d32');
+      rect(p.x + 98, gy - 38, 12, 6, '#43a047');
+      rect(p.x + 104, gy - 33, 2, 2, '#ff7043');
+    });
+    // Duidelijk label boven de slaapkamerhuizen
+    txt('Max', 240, gy - 90, '#ffeb3b', 7.5);
+    txt('Lenn', 518, gy - 90, '#ffeb3b', 7.5);
+
+    rect(660, gy - 78, 72, 78, '#8c3b2b'); rect(656, gy - 86, 80, 10, '#2c3034');
+    rect(674, gy - 66, 34, 20, '#fff'); rect(676, gy - 64, 30, 16, night ? '#ffd54f' : '#90caf9');
+    rect(676, gy - 36, 16, 36, '#263238'); txt('26', 678, gy - 40, '#fff', 7.5);
+    rect(658, gy - 8, 76, 8, '#2e7d32');
+    rect(663, gy - 15, 12, 7, '#388e3c');
+    rect(666, gy - 17, 2, 2, '#ffeb3b');
+    rect(714, gy - 23, 4, 15, '#5d4037');
+    rect(708, gy - 32, 16, 11, '#2e7d32');
+    rect(711, gy - 35, 10, 5, '#43a047');
+  } else if (state.lvl === 1) {
+    rect(140, gy - 55, 150, 55, '#37474f'); rect(290, gy - 95, 210, 95, '#d7ccc8'); rect(284, gy - 103, 222, 10, '#e6d5b8');
+    for (let gx = 302; gx < 480; gx += 24) { rect(gx, gy - 86, 18, 76, '#fff'); rect(gx + 2, gy - 84, 14, 72, night ? '#ffd54f' : '#b3e5fc'); }
+    rect(500, gy - 50, 36, 50, '#bcaaa4');
+    for (let fx = 130; fx < 550; fx += 16) rect(fx, gy - 16, 2, 16, '#222');
+    rect(130, gy - 16, 420, 2, '#222');
+  } else if (state.lvl === 2) {
+    rect(680, gy - 210, 4, 210, '#90a4ae'); rect(674, gy - 170, 16, 3, '#f44336');
+    rect(220, gy - 74, 410, 74, '#455a64'); rect(260, gy - 58, 34, 34, '#0d47a1'); txt('LIDL', 265, gy - 38, '#ffeb3b', 8, false);
+    rect(505, gy - 52, 70, 52, '#009de0'); rect(515, gy - 38, 50, 38, night ? '#fff59d' : '#e1f5fe'); txt('Albert Heijn', 508, gy - 56, '#fff', 7);
+  } else if (state.lvl === 3) {
+    rect(460, gy - 165, 28, 165, '#8d6e63'); X.fillStyle = '#37474f'; X.beginPath(); X.moveTo(458, gy - 165); X.lineTo(474, gy - 215); X.lineTo(490, gy - 165); X.fill();
+    // 1. Restaurant op De Markt
+    rect(165, gy - 88, 108, 88, '#fff3e0');
+    rect(162, gy - 95, 114, 9, '#b71c1c');
+    txt('RESTAURANT', 175, gy - 88, '#fff', 6.5, false);
+    rect(178, gy - 68, 24, 24, night ? '#ffd54f' : '#90caf9');
+    rect(236, gy - 68, 24, 24, night ? '#ffd54f' : '#90caf9');
+    rect(176, gy - 26, 86, 8, '#d84315');
+    // 2. Hotel op De Markt
+    rect(290, gy - 112, 114, 112, '#eceff1');
+    rect(286, gy - 120, 122, 10, '#1e3a8a');
+    txt('HOTEL SITTARD', 302, gy - 112, '#ffeb3b', 6.5, false);
+    for (let fl = 0; fl < 3; fl++) {
+      const fy = gy - 96 + fl * 24;
+      rect(304, fy, 20, 14, night ? '#ffd54f' : '#90caf9');
+      rect(338, fy, 20, 14, night ? '#ffd54f' : '#90caf9');
+      rect(372, fy, 20, 14, night ? '#ffd54f' : '#90caf9');
+    }
+    // 3. HEMA op De Markt (kenmerkend rood-wit blok)
+    rect(510, gy - 84, 116, 84, '#d9232e');
+    rect(516, gy - 78, 104, 22, '#ffffff');
+    txt('HEMA', 545, gy - 63, '#d9232e', 10, false);
+    rect(522, gy - 44, 30, 32, night ? '#ffd54f' : '#e0f2fe');
+    rect(564, gy - 44, 30, 32, night ? '#ffd54f' : '#e0f2fe');
+    // Mensen met Fortuna-pakjes op De Markt
+    [225, 360, 545].forEach((fx, idx) => {
+      rect(fx - 5, gy - 10, 4, 10, '#111'); rect(fx + 1, gy - 10, 4, 10, '#111');
+      rect(fx - 6, gy - 22, 12, 12, idx % 2 === 0 ? '#ffd500' : '#007a3d');
+      rect(fx - 6, gy - 22, 4, 12, '#007a3d');
+      rect(fx + 2, gy - 22, 4, 12, '#ffd500');
+      rect(fx - 5, gy - 31, 10, 9, '#f2c29b');
+      rect(fx - 5, gy - 34, 10, 4, idx === 1 ? '#5a3418' : '#d6b472');
+      txt('FS', fx - 4, gy - 13, '#111', 5, false);
+    });
+  } else if (state.lvl === 4) {
+    rect(480, gy - 75, 180, 75, '#f5f5f5'); rect(505, gy - 55, 50, 24, night ? '#ffd54f' : '#81d4fa');
+    X.fillStyle = '#fbc02d'; X.beginPath(); X.arc(210, gy - 38, 34, 0, Math.PI * 2); X.fill();
+    rect(164, gy - 46, 92, 14, '#b71c1c'); txt('WELKOM ZONNEDAEL', 167, gy - 36, '#fff', 7, false);
+  } else if (state.lvl === 5) {
+    rect(230, gy - 95, 380, 95, '#0288d1');
+    for (let mx = 240; mx < 600; mx += 20) rect(mx, gy - 88, 12, 70, mx % 40 === 0 ? '#29b6f6' : '#01579b');
+    rect(215, gy - 18, 410, 18, '#cfd8dc'); rect(250, gy - 150, 6, 55, '#b0bec5'); rect(580, gy - 150, 6, 55, '#b0bec5');
+    // Fortuna Sittard logo groot op het stadion
+    rect(378, gy - 122, 84, 34, '#0f172a');
+    X.strokeStyle = '#ffd500';
+    X.lineWidth = 1.2;
+    X.strokeRect(378, gy - 122, 84, 34);
+    drawFortunaLogo(398, gy - 105, 0.72);
+    txt('FORTUNA', 416, gy - 106, '#ffd500', 7.5, false);
+    txt('SITTARD', 418, gy - 96, '#fff', 6.5, false);
+  } else if (state.lvl === 6) {
+    rect(180, gy - 85, 480, 85, '#cfd8dc'); rect(180, gy - 50, 480, 8, '#0277bd'); txt('STATION SITTARD', 360, gy - 64, '#01579b', 9, false);
+    const tr = state.train;
+    rect(tr.x, gy - 46, 230, 36, tr.type === 'NS' ? '#fdd835' : '#e53935');
+    rect(tr.x, gy - 38, 230, 10, tr.type === 'NS' ? '#1565c0' : '#fff');
+    for (let wx = tr.x + 16; wx < tr.x + 210; wx += 28) rect(wx, gy - 36, 16, 12, '#e1f5fe');
+    tr.pax.forEach(p => rect(p.x, gy - 18, 6, 18, '#3949ab'));
+    const bx = state.boa.x;
+    rect(bx - 6, gy - 24, 12, 24, '#1a237e'); rect(bx - 5, gy - 33, 10, 9, '#f2c29b'); rect(bx - 6, gy - 36, 12, 4, '#1a237e');
+    rect(bx + 7, gy - 22, 3, 14, '#111'); txt('BOA', bx - 8, gy - 40, '#4fc3f7', 7);
+  } else if (state.lvl === 7) {
+    rect(220, gy - 175, 380, 175, '#eceff1'); rect(555, gy - 175, 45, 175, '#9c648c');
+    for (let fl = 0; fl < 5; fl++) {
+      const fy = gy - 155 + fl * 26; rect(225, fy, 325, 4, '#b0bec5');
+      for (let wx = 235; wx < 540; wx += 32) rect(wx, fy + 6, 18, 14, night ? '#ffd54f' : '#90caf9');
+    }
+    for (let gx = 230; gx < 540; gx += 42) { rect(gx, gy - 28, 36, 28, '#37474f'); rect(gx + 4, gy - 24, 28, 24, '#cfd8dc'); }
+  }
+
+  for (let lx = 110; lx < WORLD_W - 60; lx += 170) {
+    rect(lx, gy - 68, 3, 68, '#37474f'); rect(lx - 4, gy - 70, 11, 4, night ? '#fff59d' : '#90a4ae');
+    if (night) { X.fillStyle = 'rgba(255,245,157,0.22)'; X.beginPath(); X.moveTo(lx + 1, gy - 66); X.lineTo(lx - 28, gy); X.lineTo(lx + 30, gy); X.fill(); }
+  }
+
+  rect(42, gy - 44, 28, 44, '#0288d1'); rect(45, gy - 36, 22, 22, '#b3e5fc');
+  rect(74, gy - 48, 3, 48, '#546e7a'); rect(68, gy - 48, 15, 10, '#fbc02d'); txt('BUS', 69.5, gy - 40.5, '#111', 5.5, false);
+  rect(115, gy - 42, 2, 42, '#455a64'); rect(117, gy - 42, L.street.length * 4.4 + 12, 12, '#1565c0'); txt(L.street, 121, gy - 33.5, '#fff', 7, false);
+  if (state.lvl < LEVELS.length - 1) {
+    const canGo = isLevelCleared(state.lvl);
+    rect(WORLD_W - 60, gy - 42, 2, 42, '#455a64');
+    rect(WORLD_W - 118, gy - 42, 60, 14, canGo ? '#2e7d32' : '#475569');
+    const signLbl = canGo ? 'Volgende ➜' : (state.lvl === 4 ? (state.enemies.length > 0 ? '🔒 ' + state.enemies.length + ' FB' : (!state.hasGroceries ? '🛒 AH' : '👩 Ma')) : '🔒 ' + state.enemies.length + ' over');
+    txt(signLbl, WORLD_W - 114, gy - 32.5, '#fff', 6.5, false);
+  }
+
+  state.cars.forEach(c => {
+    rect(c.x, gy + 12, 34, 12, c.col); rect(c.x + 6, gy + 5, 20, 8, c.col);
+    rect(c.x + 4, gy + 22, 6, 6, '#111'); rect(c.x + 24, gy + 22, 6, 6, '#111');
+    if (night) {
+      X.fillStyle = 'rgba(255,255,180,0.35)';
+      X.fillRect(c.dir > 0 ? c.x + 34 : c.x - 26, gy + 14, 26, 8);
+      rect(c.dir > 0 ? c.x - 2 : c.x + 34, gy + 15, 2, 4, '#f44336');
+    }
+  });
+  state.walkers.forEach(w => { rect(w.x, gy - 22, 8, 22, w.col); rect(w.x + 1, gy - 29, 6, 7, '#f2c29b'); });
+
+  if (L.npc) {
+    rect(L.npc.x - 6, gy - 24, 12, 24, '#43a047'); rect(L.npc.x - 5, gy - 33, 10, 9, '#f2c29b');
+    txt(L.npc.name, L.npc.x - L.npc.name.length * 2, gy - 38, '#ffeb3b', 7);
+  }
+
+  state.enemies.forEach(drawFatbiker);
+  state.projs.forEach(p => { X.fillStyle = '#ff5722'; X.beginPath(); X.arc(p.x, p.y, 5, 0, Math.PI * 2); X.fill(); });
+  if (state.busMode !== 'anim') drawPlayer(state.px, state.py, state.char, state.facing, state.punchT);
+  state.particles.forEach(p => rect(p.x, p.y, 3, 3, p.col));
+
+  if (state.busMode === 'anim') {
+    const bx = state.busX, by = gy - 38, bw = 104, bh = 36;
+    // Bovenkant wit + achterkant blauw (Limburg Arriva huisstijl)
+    rect(bx, by, bw, bh, '#f4f6f8');
+    rect(bx + 54, by, bw - 54, 14, '#1338be');
+    // Onderkant blauw
+    rect(bx, by + 25, bw, 11, '#1338be');
+    // Donkere voorruit & zijramen
+    rect(bx + 4, by + 11, 96, 12, '#161b22');
+    // Oranje sierstreep
+    rect(bx + 22, by + 23, bw - 24, 2, '#f57c00');
+    // Oranje Limburgse leeuw op de zijkant
+    rect(bx + 44, by + 13, 8, 12, '#f55216');
+    rect(bx + 42, by + 15, 12, 5, '#f55216');
+    rect(bx + 43, by + 24, 4, 4, '#f55216');
+    rect(bx + 49, by + 24, 4, 4, '#f55216');
+    // Arriva tekst + passagier (Max/Lenn) zichtbaar achter het raam
+    txt('arriva', bx + 68, by + 33, '#fff', 6.5, false);
+    drawPlayer(bx + 30, gy - 2, state.char, 1, 0);
+  }
+  X.restore();
+
+  // HUD
+  rect(6, 6, 134, 48, 'rgba(0,0,0,0.72)');
+  txt(state.char + ' | ' + L.name, 11, 16, '#ffeb3b', 7.5);
+  rect(11, 21, 74, 5.5, '#400'); rect(11, 21, 74 * (state.hp / state.maxHp), 5.5, '#e53935'); txt('HP', 89, 26, '#fff', 6.5, false);
+  rect(11, 29.5, 74, 5.5, '#024'); rect(11, 29.5, 74 * (state.stam / state.maxStam), 5.5, '#29b6f6'); txt('ST', 89, 34.5, '#fff', 6.5, false);
+  txt('🪙' + state.coins + '  🕒' + String(Math.floor(state.time)).padStart(2, '0') + ':' + String(Math.floor((state.time % 1) * 60)).padStart(2, '0'), 11, 46, '#fff', 7.5, false);
+
+  // Zwevende contextuele actieknop (deur 16/22, bushalte, AH, NPC)
+  const cp = getContextPrompt();
+  if (cp) {
+    rect(cp.x, cp.y, cp.w, cp.h, 'rgba(30, 64, 175, 0.94)');
+    X.strokeStyle = '#ffeb3b';
+    X.lineWidth = 1.2;
+    X.strokeRect(cp.x, cp.y, cp.w, cp.h);
+    txt(cp.label, cp.x + 8, cp.y + 15.5, '#fff', 8, false);
+  }
+
+  for (const b of getButtons()) {
+    rect(b.x, b.y, b.w, b.h, 'rgba(255,255,255,0.22)');
+    X.strokeStyle = 'rgba(255,255,255,0.6)';
+    X.lineWidth = 0.8;
+    X.strokeRect(b.x, b.y, b.w, b.h);
+    txt(b.lbl, b.x + b.w * 0.25, b.y + b.h * 0.66, '#fff', 10, false);
+  }
+
+  if (state.inRoom) {
+    rect(24, 20, W - 48, H - 40, 'rgba(20,24,36,0.96)');
+    X.strokeStyle = '#ffeb3b';
+    X.lineWidth = 1;
+    X.strokeRect(24, 20, W - 48, H - 40);
+    if (state.inRoom === 'max16' || state.inRoom === 'lenn22') {
+      txt(state.inRoom === 'max16' ? 'Slaapkamer Max (Hoogveldlaan 16)' : 'Slaapkamer Lenn (Hoogveldlaan 22)', 36, 42, '#ffeb3b', 9.5, false);
+      txt('Het is nu ' + String(Math.floor(state.time)).padStart(2, '0') + ':' + String(Math.floor((state.time % 1) * 60)).padStart(2, '0') + (isNight() ? ' (Nacht - tijd om te slapen!)' : ' (Overdag)'), 36, 62, '#cbd5e1', 7.5, false);
+      rect(40, H * 0.46, W - 80, 32, '#2e7d32');
+      X.strokeStyle = '#a5d6a7';
+      X.strokeRect(40, H * 0.46, W - 80, 32);
+      txt('🛏️ Slapen tot ochtend (08:00, HP & Stamina vol)', 50, H * 0.46 + 19, '#fff', 8, false);
+      txt('Tik ergens anders om naar buiten te gaan', 40, H - 32, '#aaa', 7.5, false);
+    } else {
+      txt('Albert Heijn Industriestraat (Munten: ' + state.coins + ')', 36, 40, '#4fc3f7', 9, false);
+      rect(40, H * 0.36, W - 80, 24, '#0288d1');
+      txt('🥐 Frikandelbroodje & Drinken (10 munten -> Volle HP/ST)', 48, H * 0.36 + 15, '#fff', 8, false);
+      rect(40, H * 0.56, W - 80, 24, '#388e3c');
+      txt('🛒 Boodschappen voor Ma Flodder (15 munten)', 48, H * 0.56 + 15, '#fff', 8, false);
+      txt('Tik onderaan om de winkel te verlaten', 40, H - 32, '#aaa', 7.5, false);
+    }
+  }
+
+  if (state.busMode === 'select') {
+    rect(26, 16, W - 52, H - 32, 'rgba(15,23,42,0.96)');
+    txt('🚌 Kies je bushalte in Sittard:', 38, 30, '#fdd835', 9, false);
+    LEVELS.forEach((lv, i) => {
+      const ok = i <= state.unlocked;
+      rect(38, 38 + i * 22, W - 76, 19, ok ? '#1e3a8a' : '#334155');
+      txt((ok ? '✅ ' : '🔒 ') + (i + 1) + '. ' + lv.name + ' (' + lv.street + ')', 44, 51 + i * 22, ok ? '#fff' : '#94a3b8', 7.5, false);
+    });
+  }
+
+  if (state.mapOpen) {
+    rect(26, 20, W - 52, H - 40, 'rgba(10,25,18,0.96)');
+    txt('🗺️ Kaart van Sittard - Voortgang: ' + (state.unlocked + 1) + '/8', 38, 36, '#a5d6a7', 9, false);
+    LEVELS.forEach((lv, i) => txt((i <= state.unlocked ? '★ ' : '🔒 ') + lv.name + ' - ' + lv.street, 42, 54 + i * 20, i === state.lvl ? '#ffeb3b' : '#fff', 8, false));
+  }
+
+  if (state.dialog) {
+    rect(20, H - 78, W - 40, 62, 'rgba(0,0,0,0.93)');
+    X.strokeStyle = '#ffeb3b'; X.lineWidth = 1; X.strokeRect(20, H - 78, W - 40, 62);
+    txt(state.dialog.speaker + ':', 28, H - 62, '#ffeb3b', 9, false);
+    let line = '', ly = H - 48;
+    for (const w of state.dialog.text.split(' ')) {
+      if ((line + w).length > 58) { txt(line, 28, ly, '#fff', 8, false); line = w + ' '; ly += 12; }
+      else line += w + ' ';
+    }
+    txt(line, 28, ly, '#fff', 8, false);
+  }
+  if (state.victory) {
+    rect(0, 0, W, H, 'rgba(8,14,34,0.96)');
+    state.confetti.forEach(p => rect(p.x, p.y, 4, 4, p.col));
+    rect(W / 2 - 156, 20, 312, H - 40, 'rgba(15,23,42,0.92)');
+    X.strokeStyle = '#ffeb3b';
+    X.lineWidth = 1.5;
+    X.strokeRect(W / 2 - 156, 20, 312, H - 40);
+    txt('🏆 HOOGVELD HELDEN OVERWINNING! 🏆', W / 2 - 122, 46, '#ffeb3b', 10, false);
+    txt('Limbrichterveld bevrijd • Sittard is weer veilig!', W / 2 - 114, 66, '#4fc3f7', 8, false);
+    // Trofee in het midden
+    rect(W / 2 - 10, 82, 20, 14, '#ffd54f');
+    rect(W / 2 - 14, 82, 4, 9, '#fbc02d');
+    rect(W / 2 + 10, 82, 4, 9, '#fbc02d');
+    rect(W / 2 - 4, 96, 8, 6, '#f9a825');
+    rect(W / 2 - 12, 102, 24, 5, '#ffe082');
+    // Groepsopstelling met duidelijk lengteverschil (zonder namen of leeftijden)
+    // Nina (grotere zus Max, ~10j), Max (11j), Bibi (zusje Max, 5j), Melle (broertje Lenn, 5j), Lenn (11j), Morris (kennis, 7j, bruinblond)
+    // Groepsopstelling met aangepaste haarkleuren:
+    // Nina (blond), Max (bruin - via drawPlayer), Bibi (blond), Melle (blond), Lenn (blond - via drawPlayer), Morris (bruin)
+    drawKidCharacter(W / 2 - 114, 155, { shirt: '#ec4899', pants: '#1e3a8a', accent: '#fbcfe8', hair: '#d6b472', longHair: true, scale: 0.96, facing: 1 });
+    drawPlayer(W / 2 - 74, 155, 'Max', 1, 0);
+    drawKidCharacter(W / 2 - 36, 155, { shirt: '#f472b6', pants: '#334155', accent: '#fde047', hair: '#d6b472', longHair: true, scale: 0.72, facing: 1 });
+    drawKidCharacter(W / 2 + 34, 155, { shirt: '#38bdf8', pants: '#1e293b', accent: '#e0f2fe', hair: '#d6b472', scale: 0.72, facing: -1 });
+    drawPlayer(W / 2 + 74, 155, 'Lenn', -1, 0);
+    drawKidCharacter(W / 2 + 114, 155, { shirt: '#16a34a', pants: '#3f6212', accent: '#bbf7d0', hair: '#5a3418', scale: 0.84, facing: -1 });
+    txt('Eindscore: 🪙 ' + state.coins + ' munten', W / 2 - 58, 178, '#fff', 9, false);
+    const bw = 156, bh = 28, bx = W / 2 - bw / 2, by = 196;
+    rect(bx, by, bw, bh, '#2e7d32');
+    X.strokeStyle = '#a5d6a7';
+    X.lineWidth = 1.2;
+    X.strokeRect(bx, by, bw, bh);
+    txt('🔄 Opnieuw spelen', bx + 34, by + 18, '#fff', 9, false);
+  }
+
+  if (state.startScreen) {
+    rect(0, 0, W, H, '#0b1326');
+    rect(W / 2 - 178, 18, 356, H - 36, 'rgba(15, 23, 42, 0.96)');
+    X.strokeStyle = '#ffd500';
+    X.lineWidth = 1.6;
+    X.strokeRect(W / 2 - 178, 18, 356, H - 36);
+    drawFortunaLogo(W / 2 - 134, 54, 0.85);
+    txt('HOOGVELD HELDEN', W / 2 - 96, 48, '#ffd500', 13, false);
+    txt('Kies met wie je het avontuur in Sittard start:', W / 2 - 96, 68, '#cbd5e1', 8, false);
+
+    const bw = 148, bh = 30, by = 148;
+    const maxX = W / 2 - bw - 10, lennX = W / 2 + 10;
+
+    drawPlayer(maxX + bw / 2, 134, 'Max', 1, 0);
+    rect(maxX, by, bw, bh, '#1b7a3d');
+    X.strokeStyle = '#ffd500';
+    X.lineWidth = 1.2;
+    X.strokeRect(maxX, by, bw, bh);
+    txt('⚽ Spelen met Max', maxX + 20, by + 19, '#fff', 8.5, false);
+
+    drawPlayer(lennX + bw / 2, 134, 'Lenn', -1, 0);
+    rect(lennX, by, bw, bh, '#1e3a8a');
+    X.strokeStyle = '#93c5fd';
+    X.lineWidth = 1.2;
+    X.strokeRect(lennX, by, bw, bh);
+    txt('⚡ Spelen als Lenn', lennX + 20, by + 19, '#fff', 8.5, false);
+
+    txt('Tip: wisselen kan ook altijd met 🔄 / Q', W / 2 - 88, H - 32, '#94a3b8', 7.5, false);
+  }
+
+  X.restore();
+}
+
+let lastFatalError = '';
+function loop() {
+  try {
+    update();
+    drawWorld();
+  } catch (err) {
+    lastFatalError = (err && err.message) ? err.message : String(err);
+    X.save();
+    X.setTransform(1, 0, 0, 1, 0, 0);
+    X.fillStyle = '#0b1326';
+    X.fillRect(0, 0, C.width, C.height);
+    X.fillStyle = '#ffd500';
+    X.font = 'bold 16px sans-serif';
+    X.fillText('Startfout voorkomen:', 20, 44);
+    X.fillStyle = '#fff';
+    X.font = '14px monospace';
+    X.fillText(lastFatalError.slice(0, 120), 20, 72);
+    X.restore();
+  }
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
